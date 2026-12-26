@@ -242,7 +242,7 @@ export default function AdminDashboardPage() {
       fileBase64: await toBase64(file),
     });
     setOrders((current) => current.map((order) => order.id === id ? updated : order));
-    setToast({ type: "success", message: "Comprobante adjuntado en almacenamiento privado." });
+    setToast({ type: "success", message: "Comprobante guardado en Supabase Storage." });
   }
   async function viewEnrollmentProof(order) {
     try {
