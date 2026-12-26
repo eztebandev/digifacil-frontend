@@ -6,6 +6,7 @@ import AdminDashboardPage from "./pages/AdminDashboardPage";
 import IntranetLoginPage from "./pages/IntranetLoginPage";
 import TeacherDashboardPage from "./pages/TeacherDashboardPage";
 import StudentDashboardPage from "./pages/StudentDashboardPage";
+import ActivateAccountPage from "./pages/ActivateAccountPage";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 
 function PrivateRoute({ children, roles, loginPath = "/intranet/login" }) {
@@ -54,6 +55,7 @@ export default function App() {
           }
         />
         <Route path="/intranet/login" element={<IntranetLoginPage />} />
+        <Route path="/activar-cuenta" element={<ActivateAccountPage />} />
         <Route
           path="/docente/dashboard"
           element={

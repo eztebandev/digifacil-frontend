@@ -7,11 +7,15 @@ import AdminCoursesSection from "../components/admin/sections/AdminCoursesSectio
 import AdminGroupsSection from "../components/admin/sections/AdminGroupsSection";
 import AdminStudentsSection from "../components/admin/sections/AdminStudentsSection";
 import AdminTeachersSection from "../components/admin/sections/AdminTeachersSection";
+import AdminLeadsSection from "../components/admin/sections/AdminLeadsSection";
+import AdminEnrollmentsSection from "../components/admin/sections/AdminEnrollmentsSection";
+import AdminGroupWaitlistModal from "../components/admin/sections/AdminGroupWaitlistModal";
 import { useAuth } from "../context/AuthContext";
 import { api } from "../lib/api";
 import FullScreenSpinner from "../components/FullScreenSpinner";
 import ConfirmModal from "../components/ConfirmModal";
 import Toast from "../components/Toast";
+import { phoneCountries } from "../lib/phoneCountries";
 
 export default function AdminDashboardPage() {
   const navigate = useNavigate();
@@ -28,6 +32,8 @@ export default function AdminDashboardPage() {
   const [groups, setGroups] = useState([]);
   const [students, setStudents] = useState([]);
   const [teachers, setTeachers] = useState([]);
+  const [leads, setLeads] = useState([]);
+  const [orders, setOrders] = useState([]);
   const [categories, setCategories] = useState([]);
   const [showGroupModal, setShowGroupModal] = useState(false);
   const [showStudentModal, setShowStudentModal] = useState(false);
@@ -38,14 +44,15 @@ export default function AdminDashboardPage() {
   const [editingGroupId, setEditingGroupId] = useState(null);
   const [editingStudentId, setEditingStudentId] = useState(null);
   const [editingTeacherId, setEditingTeacherId] = useState(null);
-  const [groupForm, setGroupForm] = useState({ courseId: "", name: "", sessions: [] });
-  const [studentForm, setStudentForm] = useState({ firstName: "", lastName: "", phone: "", email: "", username: "", password: "" });
+  const [groupForm, setGroupForm] = useState({ courseId: "", name: "", capacity: 15, sessions: [] });
+  const [studentForm, setStudentForm] = useState({ firstName: "", lastName: "", phone: "", countryCode: "PE", email: "", username: "", password: "" });
   const [teacherForm, setTeacherForm] = useState({ firstName: "", lastName: "", bio: "", email: "", username: "", password: "" });
   const [selectedGroup, setSelectedGroup] = useState(null);
   const [showAssignTeacher, setShowAssignTeacher] = useState(false);
   const [showAssignStudent, setShowAssignStudent] = useState(false);
   const [showStudentsModal, setShowStudentsModal] = useState(false);
   const [showSessionsModal, setShowSessionsModal] = useState(false);
+  const [showWaitlistModal, setShowWaitlistModal] = useState(false);
   const [showCertificateModal, setShowCertificateModal] = useState(false);
   const [selectedEnrollment, setSelectedEnrollment] = useState(null);
   const [confirmAction, setConfirmAction] = useState(null);
@@ -80,8 +87,21 @@ export default function AdminDashboardPage() {
     const loaders = [];
     if (nextSection === "courses" || nextSection === "groups") loaders.push(loadCourses());
     if (nextSection === "groups") loaders.push(loadGroupsAndRelations());
+    if (nextSection === "groups") loaders.push(api.getAdminLeads(token).then(setLeads));
     if (nextSection === "students") loaders.push(api.getAdminStudents(token).then(setStudents));
     if (nextSection === "teachers") loaders.push(api.getAdminTeachers(token).then(setTeachers));
+    if (nextSection === "leads") loaders.push(api.getAdminLeads(token).then(setLeads));
+    if (nextSection === "enrollments") loaders.push(Promise.all([
+      api.getAdminEnrollments(token),
+      api.getAdminGroups(token),
+      api.getAdminStudents(token),
+      api.getAdminLeads(token),
+    ]).then(([orderData, groupData, studentData, leadData]) => {
+      setOrders(orderData);
+      setGroups(groupData);
+      setStudents(studentData);
+      setLeads(leadData);
+    }));
     if (nextSection === "dashboard") loaders.push(Promise.resolve());
     Promise.all(loaders)
       .catch((e) => setError(e.message))
@@ -147,7 +167,7 @@ export default function AdminDashboardPage() {
     setGroups(g);
     setShowGroupModal(false);
     setEditingGroupId(null);
-    setGroupForm({ courseId: "", name: "", sessions: [] });
+    setGroupForm({ courseId: "", name: "", capacity: 15, sessions: [] });
   }
 
   async function createStudent() {
@@ -160,7 +180,7 @@ export default function AdminDashboardPage() {
     }
     setShowStudentModal(false);
     setEditingStudentId(null);
-    setStudentForm({ firstName: "", lastName: "", phone: "", email: "", username: "", password: "" });
+    setStudentForm({ firstName: "", lastName: "", phone: "", countryCode: "PE", email: "", username: "", password: "" });
   }
 
   async function createTeacher() {
@@ -177,6 +197,85 @@ export default function AdminDashboardPage() {
   }
   async function refreshGroups() {
     setGroups(await api.getAdminGroups(token));
+  }
+  async function refreshSelectedGroup(groupId) {
+    const refreshed = await api.getAdminGroups(token);
+    setGroups(refreshed);
+    setSelectedGroup(refreshed.find((group) => group.id === groupId) || null);
+  }
+  async function addWaitlistEntry(groupId, payload) {
+    await api.addAdminGroupWaitlistEntry(token, groupId, payload);
+    await refreshSelectedGroup(groupId);
+    setToast({ type: "success", message: "Persona agregada a la lista de espera." });
+  }
+  async function updateWaitlistEntry(groupId, entry, status) {
+    await api.updateAdminGroupWaitlistEntry(token, groupId, entry.id, status);
+    await refreshSelectedGroup(groupId);
+    setToast({ type: "success", message: status === "REMOVED" ? "Persona retirada de la lista." : "Persona reactivada en la lista." });
+  }
+  function startEnrollmentFromWaitlist(entry) {
+    setShowWaitlistModal(false);
+    navigate(`/admin/dashboard/enrollments?waitlistId=${encodeURIComponent(entry.id)}`);
+  }
+  const initialLeadId = new URLSearchParams(window.location.search).get("leadId") || "";
+  const initialWaitlistId = new URLSearchParams(window.location.search).get("waitlistId") || "";
+  const toBase64 = (file) => new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(",")[1] || "");
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+  async function createEnrollment(payload) {
+    const created = await api.createAdminEnrollment(token, payload);
+    setOrders((current) => [created, ...current]);
+    setToast({ type: "success", message: "Inscripción registrada." });
+    return created;
+  }
+  async function uploadEnrollmentProof(id, file) {
+    if (!file) return;
+    const allowed = ["image/png", "image/jpeg", "image/webp", "application/pdf"];
+    if (!allowed.includes(file.type)) throw new Error("Adjunta un PNG, JPG, WebP o PDF.");
+    if (file.size > 8 * 1024 * 1024) throw new Error("El comprobante no debe superar los 8 MB.");
+    const updated = await api.uploadAdminEnrollmentProof(token, id, {
+      fileName: file.name,
+      mimeType: file.type,
+      fileBase64: await toBase64(file),
+    });
+    setOrders((current) => current.map((order) => order.id === id ? updated : order));
+    setToast({ type: "success", message: "Comprobante adjuntado en almacenamiento privado." });
+  }
+  async function viewEnrollmentProof(order) {
+    try {
+      const result = await api.getAdminEnrollmentProof(token, order.id);
+      window.open(result.url, "_blank", "noopener,noreferrer");
+    } catch (e) { setToast({ type: "error", message: e.message }); }
+  }
+  async function saveEnrollmentPayment(id, payload) {
+    const updated = await api.updateAdminEnrollmentPayment(token, id, payload);
+    setOrders((current) => current.map((order) => order.id === id ? updated : order));
+    setToast({ type: "success", message: "Datos de pago guardados." });
+  }
+  function confirmEnrollment(order) {
+    askConfirm("Confirmar pago y matrícula", `Verifica el abono de ${order.currency} ${Number(order.amount).toFixed(2)} en la cuenta de Yape o banco antes de continuar. Al confirmar, ${order.customerFirstName} ${order.customerLastName} quedará matriculado en ${order.group.course.title} · ${order.group.name}.`, async () => {
+      const updated = await api.confirmAdminEnrollment(token, order.id);
+      setOrders((current) => current.map((item) => item.id === order.id ? updated : item));
+      setStudents(await api.getAdminStudents(token));
+      setToast({ type: "success", message: updated.accessEmailStatus === "SENT" ? "Pago confirmado; matrícula creada y correo de acceso enviado." : "Pago confirmado y matrícula creada. Revisa la configuración o el estado del correo de acceso." });
+    });
+  }
+  function rejectEnrollment(order) {
+    askConfirm("Rechazar comprobante", `Se marcará como rechazado el pago de ${order.customerFirstName} ${order.customerLastName}.`, async () => {
+      const updated = await api.rejectAdminEnrollment(token, order.id);
+      setOrders((current) => current.map((item) => item.id === order.id ? updated : item));
+      setToast({ type: "success", message: "Pago rechazado." });
+    });
+  }
+  async function resendEnrollmentAccess(order) {
+    try {
+      const updated = await api.resendEnrollmentAccess(token, order.id);
+      setOrders((current) => current.map((item) => item.id === order.id ? updated : item));
+      setToast({ type: updated.accessEmailStatus === "SENT" ? "success" : "error", message: updated.accessEmailStatus === "SENT" ? "Correo de acceso enviado." : `No se pudo enviar el acceso: ${updated.accessEmailError || "revisa Resend"}` });
+    } catch (e) { setToast({ type: "error", message: e.message }); }
   }
   function toLocalInput(value) {
     const d = new Date(value || Date.now());
@@ -276,6 +375,8 @@ export default function AdminDashboardPage() {
               { id: "groups", label: "Grupos" },
               { id: "students", label: "Alumnos" },
               { id: "teachers", label: "Docentes" },
+              { id: "leads", label: "Interesados" },
+              { id: "enrollments", label: "Inscripciones / pagos" },
             ].map((item) => (
               <button
                 key={item.id}
@@ -309,7 +410,7 @@ export default function AdminDashboardPage() {
 
         {error ? <p className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</p> : null}
 
-        {activeSection === "dashboard" ? <AdminDashboardSection /> : null}
+        {activeSection === "dashboard" ? <AdminDashboardSection token={token} /> : null}
 
         {activeSection === "courses" ? (
           <AdminCoursesSection
@@ -332,12 +433,13 @@ export default function AdminDashboardPage() {
         {activeSection === "groups" ? (
           <AdminGroupsSection
             groups={groups}
-            onCreate={() => { setEditingGroupId(null); setGroupForm({ courseId: "", name: "", sessions: [] }); setShowGroupModal(true); }}
+            onCreate={() => { setEditingGroupId(null); setGroupForm({ courseId: "", name: "", capacity: 15, sessions: [] }); setShowGroupModal(true); }}
             onAssignTeacher={(g) => { setSelectedGroup(g); setShowAssignTeacher(true); }}
             onAssignStudent={(g) => { setSelectedGroup(g); setShowAssignStudent(true); }}
             onShowStudents={(g) => { setSelectedGroup(g); setShowStudentsModal(true); }}
             onShowSessions={(g) => { setSelectedGroup(g); setShowSessionsModal(true); }}
-            onEdit={(g) => { setEditingGroupId(g.id); setGroupForm({ courseId: g.courseId, name: g.name, sessions: (g.sessions || []).map((s) => ({ title: s.title, startAt: s.startAt, endAt: s.endAt })) }); setShowGroupModal(true); }}
+            onManageWaitlist={(g) => { setSelectedGroup(g); setShowWaitlistModal(true); }}
+            onEdit={(g) => { setEditingGroupId(g.id); setGroupForm({ courseId: g.courseId, name: g.name, capacity: g.capacity || 15, sessions: (g.sessions || []).map((s) => ({ title: s.title, startAt: s.startAt, endAt: s.endAt })) }); setShowGroupModal(true); }}
             onDelete={(g) => askConfirm("Eliminar grupo", `Se eliminara el grupo ${g.name}.`, async () => { await api.deleteAdminGroup(token, g.id); await refreshGroups(); setToast({ type: "success", message: "Grupo eliminado." }); })}
           />
         ) : null}
@@ -345,8 +447,8 @@ export default function AdminDashboardPage() {
         {activeSection === "students" ? (
           <AdminStudentsSection
             students={students}
-            onCreate={() => { setEditingStudentId(null); setStudentForm({ firstName: "", lastName: "", phone: "", email: "", username: "", password: "" }); setShowStudentModal(true); }}
-            onEdit={(s) => { setEditingStudentId(s.id); setStudentForm({ firstName: s.firstName, lastName: s.lastName, phone: s.phone || "", email: s.email, username: s.username, password: "" }); setShowStudentModal(true); }}
+            onCreate={() => { setEditingStudentId(null); setStudentForm({ firstName: "", lastName: "", phone: "", countryCode: "PE", email: "", username: "", password: "" }); setShowStudentModal(true); }}
+            onEdit={(s) => { setEditingStudentId(s.id); setStudentForm({ firstName: s.firstName, lastName: s.lastName, phone: s.phone || "", countryCode: s.countryCode || "PE", email: s.email, username: s.username, password: "" }); setShowStudentModal(true); }}
             onDelete={(s) => askConfirm("Eliminar alumno", `Se eliminara a ${s.firstName} ${s.lastName}.`, async () => { await api.deleteAdminStudent(token, s.id); setStudents((cur) => cur.filter((x) => x.id !== s.id)); setToast({ type: "success", message: "Alumno eliminado." }); })}
           />
         ) : null}
@@ -357,6 +459,40 @@ export default function AdminDashboardPage() {
             onCreate={() => { setEditingTeacherId(null); setTeacherForm({ firstName: "", lastName: "", bio: "", email: "", username: "", password: "" }); setShowTeacherModal(true); }}
             onEdit={(t) => { setEditingTeacherId(t.id); setTeacherForm({ firstName: t.firstName, lastName: t.lastName, bio: t.bio || "", email: t.email, username: t.username, password: "" }); setShowTeacherModal(true); }}
             onDelete={(t) => askConfirm("Eliminar docente", `Se eliminara a ${t.firstName} ${t.lastName}.`, async () => { await api.deleteAdminTeacher(token, t.id); setTeachers((cur) => cur.filter((x) => x.id !== t.id)); setToast({ type: "success", message: "Docente eliminado." }); })}
+          />
+        ) : null}
+
+        {activeSection === "leads" ? (
+          <AdminLeadsSection
+            leads={leads}
+            onCreateEnrollment={(lead) => navigate(`/admin/dashboard/enrollments?leadId=${encodeURIComponent(lead.id)}`)}
+            onSave={async (id, payload) => {
+              try {
+                const updated = await api.updateAdminLead(token, id, payload);
+                setLeads((current) => current.map((lead) => lead.id === updated.id ? updated : lead));
+                setToast({ type: "success", message: "Seguimiento guardado." });
+              } catch (requestError) {
+                setToast({ type: "error", message: requestError.message });
+              }
+            }}
+          />
+        ) : null}
+
+        {activeSection === "enrollments" ? (
+          <AdminEnrollmentsSection
+            orders={orders}
+            groups={groups}
+            students={students}
+            leads={leads}
+            initialLeadId={initialLeadId}
+            initialWaitlistId={initialWaitlistId}
+            onCreate={createEnrollment}
+            onSavePayment={saveEnrollmentPayment}
+            onUploadProof={uploadEnrollmentProof}
+            onViewProof={viewEnrollmentProof}
+            onConfirm={confirmEnrollment}
+            onReject={rejectEnrollment}
+            onResendAccess={resendEnrollmentAccess}
           />
         ) : null}
 
@@ -430,8 +566,68 @@ export default function AdminDashboardPage() {
             </div>
           </div>
         ) : null}
-        {showGroupModal ? <div className="fixed inset-0 z-50 grid place-items-center bg-slate-900/50 p-4"><div className="relative w-full max-w-2xl rounded-2xl bg-white p-5"><button className="absolute right-3 top-3 text-slate-500" onClick={() => setShowGroupModal(false)}><FaTimes /></button><h3 className="font-bold">{editingGroupId ? "Editar grupo" : "Nuevo grupo"}</h3><div className="mt-3 space-y-2"><select className="w-full rounded border p-2" value={groupForm.courseId} onChange={(e) => rebuildGroupSessions(e.target.value, groupForm.sessions)}><option value="">Selecciona curso</option>{courses.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}</select><input className="w-full rounded border p-2" placeholder="Nombre grupo" value={groupForm.name} onChange={(e) => setGroupForm((c) => ({ ...c, name: e.target.value }))} /><div className="rounded-xl border p-3"><p className="text-sm font-semibold text-slate-700">Fechas y horas por sesion</p><div className="mt-2 space-y-2">{(groupForm.sessions || []).map((s, i) => <div key={i} className="grid gap-2 md:grid-cols-3"><input className="rounded border p-2" value={s.title || `Sesion ${i + 1}`} onChange={(e) => setGroupForm((c) => ({ ...c, sessions: c.sessions.map((x, j) => j === i ? { ...x, title: e.target.value } : x) }))} /><input className="rounded border p-2" type="datetime-local" value={toLocalInput(s.startAt)} onChange={(e) => setGroupForm((c) => ({ ...c, sessions: c.sessions.map((x, j) => j === i ? { ...x, startAt: new Date(e.target.value).toISOString() } : x) }))} /><input className="rounded border p-2" type="datetime-local" value={toLocalInput(s.endAt)} onChange={(e) => setGroupForm((c) => ({ ...c, sessions: c.sessions.map((x, j) => j === i ? { ...x, endAt: new Date(e.target.value).toISOString() } : x) }))} /></div>)}</div></div></div><div className="mt-3 flex justify-end gap-2"><button className="rounded border px-3 py-2" onClick={() => setShowGroupModal(false)}>Cancelar</button><button className="rounded bg-slate-900 px-3 py-2 text-white" onClick={() => askConfirm(editingGroupId ? "Actualizar grupo" : "Crear grupo", "Se guardaran los cambios del grupo y sus sesiones.", createGroup)}>Guardar</button></div></div></div> : null}
-        {showStudentModal ? <div className="fixed inset-0 z-50 grid place-items-center bg-slate-900/50 p-4"><div className="relative w-full max-w-lg rounded-2xl bg-white p-5"><button className="absolute right-3 top-3 text-slate-500" onClick={() => setShowStudentModal(false)}><FaTimes /></button><h3 className="font-bold">{editingStudentId ? "Editar alumno" : "Nuevo alumno"}</h3><div className="mt-3 grid gap-2 md:grid-cols-2"><input className="rounded border p-2" placeholder="Nombres" value={studentForm.firstName} onChange={(e) => setStudentForm((c) => ({ ...c, firstName: e.target.value }))} /><input className="rounded border p-2" placeholder="Apellidos" value={studentForm.lastName} onChange={(e) => setStudentForm((c) => ({ ...c, lastName: e.target.value }))} /><input className="rounded border p-2" placeholder="Correo" value={studentForm.email} onChange={(e) => setStudentForm((c) => ({ ...c, email: e.target.value }))} /><input className="rounded border p-2" placeholder="Usuario" value={studentForm.username} onChange={(e) => setStudentForm((c) => ({ ...c, username: e.target.value }))} /><input className="rounded border p-2" placeholder="Telefono" value={studentForm.phone} onChange={(e) => setStudentForm((c) => ({ ...c, phone: e.target.value }))} /><input className="rounded border p-2" placeholder="Password (opcional en edición)" type="password" value={studentForm.password} onChange={(e) => setStudentForm((c) => ({ ...c, password: e.target.value }))} /></div><div className="mt-3 flex justify-end gap-2"><button className="rounded border px-3 py-2" onClick={() => setShowStudentModal(false)}>Cancelar</button><button className="rounded bg-slate-900 px-3 py-2 text-white" onClick={() => askConfirm(editingStudentId ? "Actualizar alumno" : "Crear alumno", "Se guardaran los datos del alumno.", createStudent)}>Guardar</button></div></div></div> : null}
+        {showGroupModal ? (
+          <div className="fixed inset-0 z-50 grid place-items-center bg-slate-900/50 p-4">
+            <div className="relative max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-5">
+              <button className="absolute right-3 top-3 text-slate-500" onClick={() => setShowGroupModal(false)}><FaTimes /></button>
+              <h3 className="font-bold">{editingGroupId ? "Editar grupo" : "Nuevo grupo"}</h3>
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                <select className="min-w-0 rounded border p-2 sm:col-span-2" value={groupForm.courseId} onChange={(e) => rebuildGroupSessions(e.target.value, groupForm.sessions)}>
+                  <option value="">Selecciona curso</option>{courses.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
+                </select>
+                <input className="min-w-0 rounded border p-2" placeholder="Nombre grupo" value={groupForm.name} onChange={(e) => setGroupForm((c) => ({ ...c, name: e.target.value }))} />
+                <label className="grid gap-1 text-sm font-semibold text-slate-700">Capacidad máxima
+                  <input className="min-w-0 rounded border p-2 font-normal" type="number" min="1" max="1000" step="1" required value={groupForm.capacity} onChange={(e) => setGroupForm((c) => ({ ...c, capacity: Number(e.target.value) }))} />
+                </label>
+                {editingGroupId ? <p className="text-xs text-slate-500 sm:col-span-2">Los alumnos activos ocupan cupos. La fecha de inicio se toma de la primera sesión guardada.</p> : null}
+                <div className="rounded-xl border p-3 sm:col-span-2">
+                  <p className="text-sm font-semibold text-slate-700">Fechas y horas por sesión</p>
+                  <div className="mt-2 space-y-2">
+                    {(groupForm.sessions || []).map((s, i) => (
+                      <div key={i} className="grid gap-2 md:grid-cols-3">
+                        <input className="min-w-0 rounded border p-2" value={s.title || `Sesión ${i + 1}`} onChange={(e) => setGroupForm((c) => ({ ...c, sessions: c.sessions.map((x, j) => j === i ? { ...x, title: e.target.value } : x) }))} />
+                        <input className="min-w-0 rounded border p-2" aria-label={`Inicio de sesión ${i + 1}`} type="datetime-local" value={toLocalInput(s.startAt)} onChange={(e) => setGroupForm((c) => ({ ...c, sessions: c.sessions.map((x, j) => j === i ? { ...x, startAt: new Date(e.target.value).toISOString() } : x) }))} />
+                        <input className="min-w-0 rounded border p-2" aria-label={`Fin de sesión ${i + 1}`} type="datetime-local" value={toLocalInput(s.endAt)} onChange={(e) => setGroupForm((c) => ({ ...c, sessions: c.sessions.map((x, j) => j === i ? { ...x, endAt: new Date(e.target.value).toISOString() } : x) }))} />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+              <div className="mt-3 flex justify-end gap-2">
+                <button className="rounded border px-3 py-2" onClick={() => setShowGroupModal(false)}>Cancelar</button>
+                <button className="rounded bg-slate-900 px-3 py-2 text-white" onClick={() => askConfirm(editingGroupId ? "Actualizar grupo" : "Crear grupo", "Se guardarán los cambios del grupo, su cupo y sus sesiones.", createGroup)}>Guardar</button>
+              </div>
+            </div>
+          </div>
+        ) : null}
+        {showStudentModal ? (
+          <div className="fixed inset-0 z-50 grid place-items-center bg-slate-900/50 p-4">
+            <div className="relative w-full max-w-lg rounded-2xl bg-white p-5">
+              <button className="absolute right-3 top-3 text-slate-500" onClick={() => setShowStudentModal(false)}><FaTimes /></button>
+              <h3 className="font-bold">{editingStudentId ? "Editar alumno" : "Nuevo alumno"}</h3>
+              <div className="mt-3 grid gap-2 md:grid-cols-2">
+                <input className="min-w-0 rounded border p-2" placeholder="Nombres" value={studentForm.firstName} onChange={(e) => setStudentForm((c) => ({ ...c, firstName: e.target.value }))} />
+                <input className="min-w-0 rounded border p-2" placeholder="Apellidos" value={studentForm.lastName} onChange={(e) => setStudentForm((c) => ({ ...c, lastName: e.target.value }))} />
+                <input className="min-w-0 rounded border p-2" placeholder="Correo" value={studentForm.email} onChange={(e) => setStudentForm((c) => ({ ...c, email: e.target.value }))} />
+                <input className="min-w-0 rounded border p-2" placeholder="Usuario" value={studentForm.username} onChange={(e) => setStudentForm((c) => ({ ...c, username: e.target.value }))} />
+                <label className="grid min-w-0 gap-1 text-sm font-medium text-slate-700 md:col-span-2">
+                  Teléfono / WhatsApp (opcional)
+                  <span className="grid min-w-0 grid-cols-[minmax(0,8.5rem)_minmax(0,1fr)] gap-2">
+                    <select className="min-w-0 rounded border bg-white px-2 py-2 text-sm font-normal" aria-label="País del teléfono del alumno" value={studentForm.countryCode} onChange={(e) => setStudentForm((c) => ({ ...c, countryCode: e.target.value }))}>
+                      {phoneCountries.map((item) => <option key={item.code} value={item.code}>{item.name} {item.dial}</option>)}
+                    </select>
+                    <input className="min-w-0 rounded border p-2 font-normal" placeholder="Número" autoComplete="tel-national" inputMode="tel" value={studentForm.phone} onChange={(e) => setStudentForm((c) => ({ ...c, phone: e.target.value }))} />
+                  </span>
+                </label>
+                <input className="min-w-0 rounded border p-2" placeholder="Password (opcional en edición)" type="password" value={studentForm.password} onChange={(e) => setStudentForm((c) => ({ ...c, password: e.target.value }))} />
+              </div>
+              <div className="mt-3 flex justify-end gap-2">
+                <button className="rounded border px-3 py-2" onClick={() => setShowStudentModal(false)}>Cancelar</button>
+                <button className="rounded bg-slate-900 px-3 py-2 text-white" onClick={() => askConfirm(editingStudentId ? "Actualizar alumno" : "Crear alumno", "Se guardaran los datos del alumno.", createStudent)}>Guardar</button>
+              </div>
+            </div>
+          </div>
+        ) : null}
         {showTeacherModal ? <div className="fixed inset-0 z-50 grid place-items-center bg-slate-900/50 p-4"><div className="relative w-full max-w-lg rounded-2xl bg-white p-5"><button className="absolute right-3 top-3 text-slate-500" onClick={() => setShowTeacherModal(false)}><FaTimes /></button><h3 className="font-bold">{editingTeacherId ? "Editar docente" : "Nuevo docente"}</h3><div className="mt-3 grid gap-2 md:grid-cols-2"><input className="rounded border p-2" placeholder="Nombres" value={teacherForm.firstName} onChange={(e) => setTeacherForm((c) => ({ ...c, firstName: e.target.value }))} /><input className="rounded border p-2" placeholder="Apellidos" value={teacherForm.lastName} onChange={(e) => setTeacherForm((c) => ({ ...c, lastName: e.target.value }))} /><input className="rounded border p-2 md:col-span-2" placeholder="Bio" value={teacherForm.bio} onChange={(e) => setTeacherForm((c) => ({ ...c, bio: e.target.value }))} /><input className="rounded border p-2" placeholder="Correo" value={teacherForm.email} onChange={(e) => setTeacherForm((c) => ({ ...c, email: e.target.value }))} /><input className="rounded border p-2" placeholder="Usuario" value={teacherForm.username} onChange={(e) => setTeacherForm((c) => ({ ...c, username: e.target.value }))} /><input className="rounded border p-2 md:col-span-2" placeholder="Password (opcional en edición)" type="password" value={teacherForm.password} onChange={(e) => setTeacherForm((c) => ({ ...c, password: e.target.value }))} /></div><div className="mt-3 flex justify-end gap-2"><button className="rounded border px-3 py-2" onClick={() => setShowTeacherModal(false)}>Cancelar</button><button className="rounded bg-slate-900 px-3 py-2 text-white" onClick={() => askConfirm(editingTeacherId ? "Actualizar docente" : "Crear docente", "Se guardaran los datos del docente.", createTeacher)}>Guardar</button></div></div></div> : null}
         {showAssignTeacher && selectedGroup ? <div className="fixed inset-0 z-50 grid place-items-center bg-slate-900/50 p-4"><div className="relative w-full max-w-lg rounded-2xl bg-white p-5"><button className="absolute right-3 top-3 text-slate-500" onClick={() => setShowAssignTeacher(false)}><FaTimes /></button><h3 className="font-bold">Asignar docente: {selectedGroup.name}</h3><div className="mt-3 space-y-2">{teachers.map((t) => <button key={t.id} className="w-full rounded border p-2 text-left" onClick={() => askConfirm("Asignar docente", `Se asignara ${t.firstName} ${t.lastName} a ${selectedGroup.name}.`, async () => { try { await api.assignTeacherToGroup(token, selectedGroup.id, t.id); await refreshGroups(); setShowAssignTeacher(false); setToast({ type: "success", message: "Docente asignado." }); } catch (e) { setToast({ type: "error", message: e.message }); } })}>{t.firstName} {t.lastName} - {t.email}</button>)}</div></div></div> : null}
         {showAssignTeacher && selectedGroup ? <div className="fixed inset-0 z-50 grid place-items-center bg-slate-900/50 p-4"><div className="relative w-full max-w-lg rounded-2xl bg-white p-5"><button className="absolute right-3 top-3 text-slate-500" onClick={() => setShowAssignTeacher(false)}><FaTimes /></button><h3 className="font-bold">Asignar docente: {selectedGroup.name}</h3><div className="mt-3 space-y-2">{teachers.map((t) => { const alreadyAssigned = (selectedGroup.teachers || []).some((tg) => tg.teacherId === t.id || tg.teacher?.id === t.id); return <button key={t.id} className={`w-full rounded border p-2 text-left ${alreadyAssigned ? "cursor-not-allowed bg-slate-100 text-slate-400" : ""}`} disabled={alreadyAssigned} onClick={() => askConfirm("Asignar docente", `Se asignara ${t.firstName} ${t.lastName} a ${selectedGroup.name}.`, async () => { try { await api.assignTeacherToGroup(token, selectedGroup.id, t.id); await refreshGroups(); setShowAssignTeacher(false); setToast({ type: "success", message: "Docente asignado." }); } catch (e) { setToast({ type: "error", message: e.message }); } })}>{t.firstName} {t.lastName} - {t.email}{alreadyAssigned ? " (ya asignado)" : ""}</button>; })}</div></div></div> : null}
@@ -439,6 +635,17 @@ export default function AdminDashboardPage() {
         {showStudentsModal && selectedGroup ? <div className="fixed inset-0 z-50 grid place-items-center bg-slate-900/50 p-4"><div className="relative w-full max-w-2xl rounded-2xl bg-white p-5"><button className="absolute right-3 top-3 text-slate-500" onClick={() => setShowStudentsModal(false)}><FaTimes /></button><h3 className="font-bold">Alumnos asignados: {selectedGroup.name}</h3><div className="mt-3 space-y-3">{(selectedGroup.enrollments || []).map((en) => { const cert = (en.certificates || [])[0]; return <div key={en.id} className="rounded border p-3"><div className="flex items-center justify-between gap-3"><span>{en.student.firstName} {en.student.lastName} - {en.student.user?.email}</span><div className="flex items-center gap-3"><button className="text-xs font-semibold text-cyan-700" onClick={() => { setSelectedEnrollment(en); setShowCertificateModal(true); }}>Certificado</button><button className="text-rose-600" onClick={() => setConfirmAction({ title: "Quitar alumno", message: "Se quitara el alumno del grupo.", onConfirm: async () => { await api.removeStudentFromGroup(token, selectedGroup.id, en.studentId); await refreshGroups(); setSelectedGroup((await api.getAdminGroups(token)).find((g) => g.id === selectedGroup.id)); setToast({ type: "success", message: "Alumno quitado del grupo." }); } })}><FaTrashAlt /></button></div></div><div className="mt-1 text-xs text-slate-500">{cert?.certificateUrl ? "Certificado registrado" : "Sin certificado"}</div></div>; })}</div><div className="mt-3 text-right"><button className="rounded border px-3 py-2" onClick={() => setShowStudentsModal(false)}>Cerrar</button></div></div></div> : null}
         {showCertificateModal && selectedEnrollment ? <div className="fixed inset-0 z-[60] grid place-items-center bg-slate-900/60 p-4"><div className="relative w-full max-w-xl rounded-2xl bg-white p-5"><button className="absolute right-3 top-3 text-slate-500" onClick={() => setShowCertificateModal(false)}><FaTimes /></button><h3 className="font-bold">Certificado: {selectedEnrollment.student.firstName} {selectedEnrollment.student.lastName}</h3><p className="mt-1 text-sm text-slate-600">Grupo: {selectedGroup?.name}</p>{(selectedEnrollment.certificates || [])[0]?.certificateUrl ? <div className="mt-3"><img src={selectedEnrollment.certificates[0].certificateUrl} alt={`Certificado de ${selectedEnrollment.student.firstName}`} className="max-h-72 w-full rounded border object-contain" /><div className="mt-3"><button className="rounded bg-rose-600 px-3 py-2 text-sm font-semibold text-white" onClick={() => deleteCertificateForStudent(selectedEnrollment.studentId)} disabled={Boolean(certificateBusyByStudent[selectedEnrollment.studentId])}>Eliminar certificado</button></div></div> : <div className="mt-3 space-y-3"><p className="text-sm text-slate-600">Sube el certificado en formato PNG o JPG, horizontal (16:9 aprox.) y con un tamaño máximo de 10MB.</p><label className="block cursor-pointer rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 p-6 text-center text-sm text-slate-600 hover:border-cyan-400 hover:text-cyan-700" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); uploadCertificateForStudent(selectedEnrollment.studentId, e.dataTransfer.files?.[0]); }}><span className="font-semibold">Arrastra aquí el certificado</span><span className="block mt-1">o haz clic para seleccionarlo</span><input type="file" accept="image/png,image/jpeg,image/jpg" className="hidden" onChange={(ev) => uploadCertificateForStudent(selectedEnrollment.studentId, ev.target.files?.[0])} disabled={Boolean(certificateBusyByStudent[selectedEnrollment.studentId])} /></label>{certificateBusyByStudent[selectedEnrollment.studentId] ? <p className="text-xs text-slate-500">Subiendo certificado...</p> : null}</div>}</div></div> : null}
         {showSessionsModal && selectedGroup ? <div className="fixed inset-0 z-50 grid place-items-center bg-slate-900/50 p-4"><div className="relative w-full max-w-2xl rounded-2xl bg-white p-5"><button className="absolute right-3 top-3 text-slate-500" onClick={() => setShowSessionsModal(false)}><FaTimes /></button><h3 className="font-bold">Sesiones: {selectedGroup.name}</h3><div className="mt-3 space-y-2">{(selectedGroup.sessions || []).map((s) => <div key={s.id} className="rounded border p-2"><div className="flex items-center justify-between"><p className="font-semibold">{s.title}</p><button className="text-rose-600" onClick={() => setConfirmAction({ title: "Eliminar sesion", message: "Se eliminara la sesion y su contenido.", onConfirm: async () => { await api.deleteGroupSession(token, selectedGroup.id, s.id); await refreshGroups(); setSelectedGroup((await api.getAdminGroups(token)).find((g) => g.id === selectedGroup.id)); setToast({ type: "success", message: "Sesion eliminada." }); } })}><FaTrashAlt /></button></div><p className="text-sm text-slate-600">{s.description}</p><p className="text-xs text-slate-500">{new Date(s.startAt).toLocaleString()} - {new Date(s.endAt).toLocaleString()}</p></div>)}</div><div className="mt-3 text-right"><button className="rounded border px-3 py-2" onClick={() => setShowSessionsModal(false)}>Cerrar</button></div></div></div> : null}
+        {showWaitlistModal && selectedGroup ? (
+          <AdminGroupWaitlistModal
+            group={selectedGroup}
+            students={students}
+            leads={leads}
+            onClose={() => setShowWaitlistModal(false)}
+            onAdd={addWaitlistEntry}
+            onRemove={updateWaitlistEntry}
+            onStartEnrollment={startEnrollmentFromWaitlist}
+          />
+        ) : null}
         </div>
       </div>
       <FullScreenSpinner show={loading} label="Cargando panel admin..." />

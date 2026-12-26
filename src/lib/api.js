@@ -50,11 +50,17 @@ export const api = {
   getCourseDetail(id) {
     return request(`/courses/${id}`);
   },
+  createLead(payload) {
+    return request("/leads", { method: "POST", body: JSON.stringify(payload) });
+  },
   login(payload) {
     return request("/auth/login", {
       method: "POST",
       body: JSON.stringify(payload),
     });
+  },
+  activateAccount(payload) {
+    return request("/auth/activate", { method: "POST", body: JSON.stringify(payload) });
   },
   loginAdmin(payload) {
     return request("/admin/login", {
@@ -67,6 +73,66 @@ export const api = {
       headers: {
         Authorization: `Bearer ${token}`,
       },
+    });
+  },
+  getAdminLeads(token) {
+    return request("/admin/leads", { headers: { Authorization: `Bearer ${token}` } });
+  },
+  getAdminDashboardMetrics(token, period = "30d") {
+    return request(`/admin/dashboard/metrics?period=${encodeURIComponent(period)}`, { headers: { Authorization: `Bearer ${token}` } });
+  },
+  getAdminEnrollments(token) {
+    return request("/admin/enrollments", { headers: { Authorization: `Bearer ${token}` } });
+  },
+  createAdminEnrollment(token, payload) {
+    return request("/admin/enrollments", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    });
+  },
+  updateAdminEnrollmentPayment(token, id, payload) {
+    return request(`/admin/enrollments/${id}/payment`, {
+      method: "PATCH",
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    });
+  },
+  uploadAdminEnrollmentProof(token, id, payload) {
+    return request(`/admin/enrollments/${id}/payment-proof`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    });
+  },
+  getAdminEnrollmentProof(token, id) {
+    return request(`/admin/enrollments/${id}/payment-proof`, { headers: { Authorization: `Bearer ${token}` } });
+  },
+  confirmAdminEnrollment(token, id, payload = {}) {
+    return request(`/admin/enrollments/${id}/confirm`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    });
+  },
+  rejectAdminEnrollment(token, id, payload = {}) {
+    return request(`/admin/enrollments/${id}/reject`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
+    });
+  },
+  resendEnrollmentAccess(token, id) {
+    return request(`/admin/enrollments/${id}/resend-access`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+    });
+  },
+  updateAdminLead(token, id, payload) {
+    return request(`/admin/leads/${id}`, {
+      method: "PATCH",
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload),
     });
   },
   getAdminCategories(token) {
@@ -139,6 +205,12 @@ export const api = {
   },
   updateAdminGroup(token, id, payload) {
     return request(`/admin/groups/${id}`, { method: "PUT", headers: { Authorization: `Bearer ${token}` }, body: JSON.stringify(payload) });
+  },
+  addAdminGroupWaitlistEntry(token, groupId, payload) {
+    return request(`/admin/groups/${groupId}/waitlist`, { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: JSON.stringify(payload) });
+  },
+  updateAdminGroupWaitlistEntry(token, groupId, entryId, status) {
+    return request(`/admin/groups/${groupId}/waitlist/${entryId}`, { method: "PATCH", headers: { Authorization: `Bearer ${token}` }, body: JSON.stringify({ status }) });
   },
   deleteAdminGroup(token, id) {
     return request(`/admin/groups/${id}`, { method: "DELETE", headers: { Authorization: `Bearer ${token}` } });

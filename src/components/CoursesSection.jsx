@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { FaTimes, FaWhatsapp } from "react-icons/fa";
 import { api } from "../lib/api";
+import LeadCaptureForm from "./LeadCaptureForm";
 
 function hasText(value) {
   return value != null && String(value).trim() !== "";
@@ -27,9 +28,14 @@ export default function CoursesSection({ courses, loading }) {
   const [isMobile, setIsMobile] = useState(() => (typeof window !== "undefined" ? window.innerWidth < 768 : false));
   const [currentPage, setCurrentPage] = useState(1);
   const [selectedCourse, setSelectedCourse] = useState(null);
+  const [showLeadForm, setShowLeadForm] = useState(false);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState("");
+  const [scrollIndicator, setScrollIndicator] = useState({ visible: false, height: 0, top: 0 });
+  const [pageScrollIndicator, setPageScrollIndicator] = useState({ visible: false, height: 0, top: 0 });
   const coursesListRef = useRef(null);
+  const detailScrollRef = useRef(null);
+  const detailRequestRef = useRef(0);
 
   const currencySymbols = {
     PEN: "S/",
@@ -67,17 +73,27 @@ export default function CoursesSection({ courses, loading }) {
   }
 
   async function openCourseDetail(course) {
+    const requestId = ++detailRequestRef.current;
+    setShowLeadForm(false);
     setSelectedCourse(course);
     setDetailLoading(true);
     setDetailError("");
     try {
       const detail = await api.getCourseDetail(course.id);
-      setSelectedCourse(detail);
+      if (requestId === detailRequestRef.current) setSelectedCourse(detail);
     } catch (error) {
-      setDetailError(error.message);
+      if (requestId === detailRequestRef.current) setDetailError(error.message);
     } finally {
-      setDetailLoading(false);
+      if (requestId === detailRequestRef.current) setDetailLoading(false);
     }
+  }
+
+  function closeCourseDetail() {
+    detailRequestRef.current += 1;
+    setSelectedCourse(null);
+    setDetailLoading(false);
+    setDetailError("");
+    setShowLeadForm(false);
   }
 
   const categories = useMemo(() => {
@@ -145,6 +161,84 @@ export default function CoursesSection({ courses, loading }) {
   }, [currentPage, totalPages]);
 
   useEffect(() => {
+    const element = detailScrollRef.current;
+    if (!element || !selectedCourse) {
+      setScrollIndicator({ visible: false, height: 0, top: 0 });
+      return undefined;
+    }
+
+    function updateScrollIndicator() {
+      const { clientHeight, scrollHeight, scrollTop } = element;
+      const trackHeight = Math.max(0, clientHeight - 68);
+      if (scrollHeight <= clientHeight || trackHeight <= 0) {
+        setScrollIndicator({ visible: false, height: 0, top: 0 });
+        return;
+      }
+
+      const height = Math.min(trackHeight, Math.max(28, (clientHeight / scrollHeight) * trackHeight));
+      const maxTop = trackHeight - height;
+      const top = (scrollTop / (scrollHeight - clientHeight)) * maxTop;
+      setScrollIndicator({ visible: true, height, top });
+    }
+
+    updateScrollIndicator();
+    element.addEventListener("scroll", updateScrollIndicator, { passive: true });
+    const resizeObserver = new ResizeObserver(updateScrollIndicator);
+    resizeObserver.observe(element);
+    return () => {
+      element.removeEventListener("scroll", updateScrollIndicator);
+      resizeObserver.disconnect();
+    };
+  }, [selectedCourse, detailLoading, detailError]);
+
+  useEffect(() => {
+    document.documentElement.classList.add("has-custom-page-scrollbar");
+
+    function updatePageScrollIndicator() {
+      const viewportHeight = window.innerHeight;
+      const pageHeight = Math.max(document.documentElement.scrollHeight, document.body.scrollHeight);
+      const trackHeight = Math.max(0, viewportHeight - 24);
+      if (pageHeight <= viewportHeight || trackHeight <= 0) {
+        setPageScrollIndicator({ visible: false, height: 0, top: 0 });
+        return;
+      }
+
+      const height = Math.min(trackHeight, Math.max(28, (viewportHeight / pageHeight) * trackHeight));
+      const maxTop = trackHeight - height;
+      const top = (window.scrollY / (pageHeight - viewportHeight)) * maxTop;
+      setPageScrollIndicator({ visible: true, height, top });
+    }
+
+    updatePageScrollIndicator();
+    window.addEventListener("scroll", updatePageScrollIndicator, { passive: true });
+    window.addEventListener("resize", updatePageScrollIndicator);
+    const resizeObserver = new ResizeObserver(updatePageScrollIndicator);
+    resizeObserver.observe(document.documentElement);
+    if (document.body) resizeObserver.observe(document.body);
+
+    return () => {
+      document.documentElement.classList.remove("has-custom-page-scrollbar");
+      window.removeEventListener("scroll", updatePageScrollIndicator);
+      window.removeEventListener("resize", updatePageScrollIndicator);
+      resizeObserver.disconnect();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!selectedCourse) return undefined;
+
+    const previousBodyOverflow = document.body.style.overflow;
+    const previousDocumentOverflow = document.documentElement.style.overflow;
+    document.body.style.overflow = "hidden";
+    document.documentElement.style.overflow = "hidden";
+
+    return () => {
+      document.body.style.overflow = previousBodyOverflow;
+      document.documentElement.style.overflow = previousDocumentOverflow;
+    };
+  }, [Boolean(selectedCourse)]);
+
+  useEffect(() => {
     coursesListRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   }, [currentPage]);
 
@@ -206,7 +300,11 @@ export default function CoursesSection({ courses, loading }) {
           </div>
           <div ref={coursesListRef} className="mt-6 grid gap-4 sm:gap-5 md:grid-cols-2 xl:grid-cols-3">
             {paginatedCourses.map((course) => (
-              <article className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:-translate-y-1 hover:shadow-md sm:p-5" key={course.id}>
+              <article
+                className="course-catalog-card flex h-full cursor-pointer flex-col rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:-translate-y-1 hover:shadow-md sm:p-5"
+                key={course.id}
+                onClick={() => openCourseDetail(course)}
+              >
                 {course.imageUrlHorizontal ? (
                   <div className="mb-3 aspect-video overflow-hidden rounded-xl border border-slate-200 bg-slate-100">
                     <img
@@ -217,16 +315,43 @@ export default function CoursesSection({ courses, loading }) {
                     />
                   </div>
                 ) : null}
-                {course.highlight ? <span className="inline-flex rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold uppercase tracking-wide text-emerald-700">Destacado</span> : null}
-                <h3 className="mt-3 text-lg font-extrabold text-slate-900">{course.title}</h3>
-                <p className="mt-2 text-sm text-slate-600">{course.description}</p>
-                <button
-                  type="button"
-                  className="mt-4 inline-flex w-full items-center justify-center rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-700"
-                  onClick={() => openCourseDetail(course)}
-                >
-                  Ver detalles
-                </button>
+                {course.highlight ? <span className="inline-flex self-start rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold uppercase tracking-wide text-emerald-700">Destacado</span> : null}
+                <div className="course-card-title-wrap">
+                  <h3
+                    className="course-card-title text-lg font-extrabold text-slate-900"
+                    aria-label={course.title}
+                    tabIndex={0}
+                  >
+                    {course.title}
+                  </h3>
+                  <span className="course-card-tooltip" role="tooltip" aria-hidden="true">
+                    <span>{course.title}</span>
+                  </span>
+                </div>
+                <div className="course-card-description-wrap">
+                  <p
+                    className="course-card-description text-sm text-slate-600"
+                    aria-label={course.description}
+                    tabIndex={0}
+                  >
+                    {course.description}
+                  </p>
+                  <span className="course-card-tooltip" role="tooltip" aria-hidden="true">
+                    <span>{course.description}</span>
+                  </span>
+                </div>
+                <div className="course-card-action">
+                  <button
+                    type="button"
+                    className="inline-flex w-full items-center justify-center rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-700"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      openCourseDetail(course);
+                    }}
+                  >
+                    Ver detalles
+                  </button>
+                </div>
               </article>
             ))}
             {!filteredCourses.length ? <p className="text-sm text-slate-600">No hay cursos que coincidan con los filtros.</p> : null}
@@ -264,20 +389,9 @@ export default function CoursesSection({ courses, loading }) {
             <FaWhatsapp className="text-3xl" />
           </a>
           {selectedCourse ? (
-            <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
-              <div className="relative max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white shadow-2xl">
-                <button
-                  type="button"
-                  className="absolute right-3 top-3 z-10 rounded-lg bg-white/90 p-2 text-slate-600 shadow-sm hover:bg-slate-100 hover:text-slate-900"
-                  onClick={() => {
-                    setSelectedCourse(null);
-                    setDetailError("");
-                  }}
-                  aria-label="Cerrar detalles del curso"
-                >
-                  <FaTimes />
-                </button>
-
+            <div className="course-detail-overlay fixed inset-0 flex items-center justify-center bg-slate-900/60 p-4">
+              <div className="course-detail-panel relative max-h-[90vh] w-full max-w-2xl overflow-hidden rounded-2xl bg-white shadow-2xl">
+                <div ref={detailScrollRef} className="course-detail-scroll max-h-[90vh] overflow-y-auto">
                 {selectedCourse.imageUrlHorizontal ? (
                   <div className="aspect-[16/7] max-h-80 overflow-hidden bg-slate-100">
                     <img
@@ -295,16 +409,22 @@ export default function CoursesSection({ courses, loading }) {
                       <h3 className="mt-3 text-2xl font-black text-slate-900 sm:text-3xl">{selectedCourse.title}</h3>
                       <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-600 sm:text-base">{selectedCourse.description}</p>
                     </div>
-                    <a
-                      href={`https://wa.me/51945299119?text=${encodeURIComponent(`Quiero más información sobre el curso ${selectedCourse.title}`)}`}
-                      target="_blank"
-                      rel="noreferrer"
+                    <button
+                      type="button"
+                      onClick={() => setShowLeadForm((visible) => !visible)}
                       className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-2 text-sm font-semibold text-white transition hover:bg-emerald-600"
                     >
                       <FaWhatsapp />
-                      Quiero este curso
-                    </a>
+                      Solicitar información
+                    </button>
                   </div>
+
+                  {showLeadForm ? (
+                    <section className="mt-5 rounded-2xl border border-slate-200 bg-slate-50 p-4">
+                      <h4 className="mb-3 font-bold text-slate-900">Cuéntanos cómo podemos contactarte</h4>
+                      <LeadCaptureForm course={selectedCourse} capturePoint="course_detail" />
+                    </section>
+                  ) : null}
 
                   <dl className="mt-5 grid gap-2 text-sm sm:grid-cols-2 lg:grid-cols-4">
                     <div className="rounded-xl bg-slate-50 p-3">
@@ -413,7 +533,26 @@ export default function CoursesSection({ courses, loading }) {
                     </div>
                   ) : null}
                 </div>
+                </div>
+                <button
+                  type="button"
+                  className="absolute right-3 top-3 z-10 rounded-lg bg-white/90 p-2 text-slate-600 shadow-sm hover:bg-slate-100 hover:text-slate-900"
+                  onClick={closeCourseDetail}
+                  aria-label="Cerrar detalles del curso"
+                >
+                  <FaTimes />
+                </button>
+                {scrollIndicator.visible ? (
+                  <div className="course-scroll-indicator" aria-hidden="true">
+                    <span style={{ height: `${scrollIndicator.height}px`, transform: `translateY(${scrollIndicator.top}px)` }} />
+                  </div>
+                ) : null}
               </div>
+            </div>
+          ) : null}
+          {!selectedCourse && pageScrollIndicator.visible ? (
+            <div className="course-scroll-indicator page-scroll-indicator" aria-hidden="true">
+              <span style={{ height: `${pageScrollIndicator.height}px`, transform: `translateY(${pageScrollIndicator.top}px)` }} />
             </div>
           ) : null}
           </>

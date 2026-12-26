@@ -1,5 +1,128 @@
 @import "tailwindcss";
 
+html.has-custom-page-scrollbar,
+html.has-custom-page-scrollbar body {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+html.has-custom-page-scrollbar::-webkit-scrollbar,
+html.has-custom-page-scrollbar body::-webkit-scrollbar {
+  display: none;
+}
+
+.course-card-title {
+  display: -webkit-box;
+  min-height: 3.5rem;
+  overflow: hidden;
+  line-height: 1.75rem;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.course-card-description {
+  display: -webkit-box;
+  overflow: hidden;
+  line-height: 1.25rem;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+
+.course-card-title-wrap {
+  position: relative;
+  margin-top: 0.75rem;
+}
+
+.course-card-description-wrap {
+  position: relative;
+  margin-top: 0.5rem;
+}
+
+.course-card-action {
+  margin-top: auto;
+  padding-top: 1.5rem;
+}
+
+.course-catalog-card:hover,
+.course-catalog-card:focus-within {
+  position: relative;
+  z-index: 2147483647;
+}
+
+.course-detail-overlay {
+  z-index: 2147483647;
+}
+
+.course-detail-scroll {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.course-detail-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.course-scroll-indicator {
+  position: absolute;
+  top: 3.5rem;
+  right: 0.4rem;
+  bottom: 0.75rem;
+  width: 3px;
+  overflow: hidden;
+  border-radius: 9999px;
+  background: rgb(15 23 42 / 10%);
+  pointer-events: none;
+}
+
+.page-scroll-indicator {
+  position: fixed;
+  z-index: 39;
+  top: 0.75rem;
+  right: 0.4rem;
+  bottom: 0.75rem;
+}
+
+.course-scroll-indicator > span {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 3px;
+  border-radius: 9999px;
+  background: rgb(15 23 42 / 55%);
+  transition: transform 100ms linear;
+}
+
+.course-card-tooltip {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  z-index: 2147483647;
+  display: none;
+  width: max-content;
+  max-width: min(24rem, calc(100vw - 2rem));
+  padding-bottom: 0.5rem;
+}
+
+.course-card-tooltip > span {
+  display: block;
+  border-radius: 0.5rem;
+  background: #0f172a;
+  padding: 0.5rem 0.75rem;
+  color: #fff;
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.25rem;
+  overflow-wrap: anywhere;
+  box-shadow: 0 8px 20px rgb(15 23 42 / 22%);
+}
+
+.course-card-title-wrap:hover .course-card-tooltip,
+.course-card-title-wrap:focus-within .course-card-tooltip,
+.course-card-description-wrap:hover .course-card-tooltip,
+.course-card-description-wrap:focus-within .course-card-tooltip {
+  display: block;
+}
+
 @keyframes soft-bounce {
   0%,
   100% {

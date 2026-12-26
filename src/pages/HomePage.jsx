@@ -37,7 +37,7 @@ export default function HomePage() {
         </div>
       )}
       <CoursesSection courses={courses} loading={loading} />
-      <ContactSection />
+      <ContactSection courses={courses} />
       <Footer />
       <FullScreenSpinner show={loading} label="Cargando cursos..." />
     </main>

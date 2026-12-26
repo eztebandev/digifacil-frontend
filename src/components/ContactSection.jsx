@@ -1,6 +1,7 @@
 import { FaEnvelope, FaFacebook, FaTiktok, FaWhatsapp } from "react-icons/fa";
+import LeadCaptureForm from "./LeadCaptureForm";
 
-export default function ContactSection() {
+export default function ContactSection({ courses = [] }) {
   return (
     <section id="contacto" className="bg-slate-900 py-14 text-white md:py-20">
       <div className="mx-auto grid max-w-7xl gap-8 px-4 md:grid-cols-[1.1fr_0.9fr]">
@@ -17,6 +18,11 @@ export default function ContactSection() {
           </p>
         </div>
         <div className="rounded-2xl border border-white/20 bg-white/5 p-5 backdrop-blur sm:p-6">
+          <h3 className="mb-4 text-lg font-bold">Déjanos tus datos</h3>
+          <div className="rounded-xl bg-white p-4">
+            <LeadCaptureForm courses={courses} capturePoint="contact_section" />
+          </div>
+          <div className="my-5 border-t border-white/15" />
           <a
             className="flex items-center gap-3 break-all text-base font-semibold text-cyan-200 hover:text-cyan-100 sm:text-lg"
             href="https://www.facebook.com/profile.php?id=61577704357612"
